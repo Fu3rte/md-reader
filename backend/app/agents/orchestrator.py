@@ -34,7 +34,7 @@ MAX_CONVERSION_RETRIES = 3  # total attempts (1 initial + 2 retries)
 # ---------------------------------------------------------------------------
 
 
-async def run_pipeline(document_id: str, raw_md: str, api_key: str) -> str:
+async def run_pipeline(document_id: str, raw_md: str, api_key: str) -> tuple[str, int]:
     """Execute the full Supervisor → Converter → Auditor → Polisher pipeline.
 
     Parameters
@@ -49,9 +49,8 @@ async def run_pipeline(document_id: str, raw_md: str, api_key: str) -> str:
 
     Returns
     -------
-    str
-        Final polished HTML document (``<!DOCTYPE html>`` through
-        ``</html>``).
+    tuple[str, int]
+        (Final polished HTML document, Number of sections).
 
     Raises
     ------
@@ -101,8 +100,8 @@ async def run_pipeline(document_id: str, raw_md: str, api_key: str) -> str:
     finally:
         await redis.aclose()
 
-    _log.info("Pipeline complete — document_id=%s", document_id)
-    return final_html
+    _log.info("Pipeline complete — document_id=%s (%d sections)", document_id, len(sections))
+    return final_html, len(sections)
 
 
 # ---------------------------------------------------------------------------
@@ -165,10 +164,3 @@ async def _process_section(
         f"<pre>{escaped_md}</pre>"
     )
     return {"id": section_id, "title": section_title, "html": fallback_html}
-
-
-
-            await db.commit()
-            _log.debug("Document %s → status=%s", doc_id, status)
-        else:
-            _log.warning("Document %s not found — status update skipped", doc_id)

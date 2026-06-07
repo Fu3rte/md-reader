@@ -17,11 +17,16 @@ export function UploadZone() {
       try {
         const result = await upload.mutateAsync(file);
         navigate(`/reader/${result.document_id}`);
-      } catch (err: any) {
-        const detail = err?.response?.data?.detail;
-        const msg = detail
-          ? `上传失败: ${detail}`
-          : "上传失败，请检查 API Key 和后端服务是否正常";
+      } catch (err: unknown) {
+        let msg = "上传失败，请检查 API Key 和后端服务是否正常";
+        if (err && typeof err === "object" && "response" in err) {
+          const response = (err as { response: { status: number; data?: { detail?: string } } }).response;
+          if (response.status === 422) {
+            msg = "上传失败：请先在设置中配置 DeepSeek API Key";
+          } else if (response.data?.detail) {
+            msg = `上传失败: ${response.data.detail}`;
+          }
+        }
         alert(msg);
       }
     },

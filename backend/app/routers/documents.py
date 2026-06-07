@@ -5,7 +5,7 @@ import logging
 import re
 import uuid
 
-from fastapi import APIRouter, Depends, File, Header, HTTPException, UploadFile, status
+from fastapi import APIRouter, Depends, File, Header, HTTPException, Request, UploadFile, status
 from pydantic import BaseModel
 from redis.asyncio import Redis
 from sqlalchemy import select, func
@@ -43,34 +43,46 @@ async def _run_pipeline_background(
 
     # ── Mark as processing ──────────────────────────────────────
     async with async_session() as db:
-        doc = await db.get(Document, document_id)
-        if doc is None:
-            _log.error("Background pipeline: Document %s not found — aborting.", document_id)
-            return
-        doc.status = "processing"
-        await db.commit()
-        _log.info("Background pipeline: Document %s → processing", document_id)
+        try:
+            doc = await db.get(Document, document_id)
+            if doc is None:
+                _log.error("Background pipeline: Document %s not found — aborting.", document_id)
+                return
+            doc.status = "processing"
+            await db.commit()
+            _log.info("Background pipeline: Document %s → processing", document_id)
+        except Exception:
+            await db.rollback()
+            raise
 
     # ── Run the pipeline ────────────────────────────────────────
     try:
-        final_html = await run_pipeline(str(document_id), raw_md, api_key)
+        final_html, section_count = await run_pipeline(str(document_id), raw_md, api_key)
     except Exception:
         _log.exception("Background pipeline: Document %s failed.", document_id)
         async with async_session() as db:
-            doc = await db.get(Document, document_id)
-            if doc:
-                doc.status = "failed"
-                await db.commit()
+            try:
+                doc = await db.get(Document, document_id)
+                if doc:
+                    doc.status = "failed"
+                    await db.commit()
+            except Exception:
+                await db.rollback()
         return
 
     # ── Mark as done with the result HTML ───────────────────────
     async with async_session() as db:
-        doc = await db.get(Document, document_id)
-        if doc:
-            doc.status = "done"
-            doc.html_output = final_html
-            await db.commit()
-            _log.info("Background pipeline: Document %s → done", document_id)
+        try:
+            doc = await db.get(Document, document_id)
+            if doc:
+                doc.status = "done"
+                doc.html_output = final_html
+                doc.section_count = section_count
+                await db.commit()
+                _log.info("Background pipeline: Document %s → done", document_id)
+        except Exception:
+            await db.rollback()
+            raise
 
 
 router = APIRouter(prefix="/api", tags=["documents"])
@@ -85,7 +97,6 @@ class DocumentSummary(BaseModel):
     id: uuid.UUID
     title: str
     summary: str
-    tags: list[str]
     section_count: int
     created_at: str
 
@@ -150,6 +161,7 @@ def _extract_summary(md_content: str) -> str:
 
 @router.post("/upload", response_model=UploadResponse, status_code=status.HTTP_201_CREATED)
 async def upload_document(
+    request: Request,
     file: UploadFile = File(...),
     x_api_key: str = Header(..., alias="X-API-Key", description="DeepSeek API key"),
     db: AsyncSession = Depends(get_db),
@@ -167,8 +179,14 @@ async def upload_document(
             detail="Filename is required.",
         )
 
-    # ── Size limit: 10 MB ─────────────────────────────────────────
+    # ── Size limit: 10 MB (pre-check via Content-Length, then full read) ──
     MAX_SIZE = 10 * 1024 * 1024  # 10 MiB
+    content_length = request.headers.get("content-length")
+    if content_length and int(content_length) > MAX_SIZE:
+        raise HTTPException(
+            status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+            detail=f"File too large ({content_length} bytes). Maximum is {MAX_SIZE} bytes.",
+        )
     raw_bytes = await file.read()
     if len(raw_bytes) > MAX_SIZE:
         raise HTTPException(
@@ -235,7 +253,6 @@ async def list_documents(
             id=d.id,
             title=d.title,
             summary=_extract_summary(d.raw_md),
-            tags=[],
             section_count=d.section_count,
             created_at=d.created_at.isoformat() if d.created_at else "",
         )

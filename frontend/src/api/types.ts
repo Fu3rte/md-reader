@@ -3,7 +3,6 @@ export interface DocumentSummary {
   id: string;
   title: string;
   summary: string;
-  tags: string[];
   created_at: string;
   section_count: number;
 }

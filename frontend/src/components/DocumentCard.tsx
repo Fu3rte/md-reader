@@ -27,14 +27,7 @@ export function DocumentCard({ doc }: { doc: DocumentSummary }) {
         </span>
         <span className="text-xs text-mute">·</span>
         <span className="text-xs text-mute">{doc.section_count} 章</span>
-        {doc.tags.map((tag) => (
-          <span
-            key={tag}
-            className="text-xs px-2 py-0.5 rounded-full bg-accent-dusk/10 text-accent-dusk font-medium"
-          >
-            {tag}
-          </span>
-        ))}
+
       </div>
     </article>
   );

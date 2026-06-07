@@ -13,6 +13,7 @@ services:
         condition: service_started
     volumes:
       - ./backend:/app
+      - /app/.venv  # pin container's .venv so bind mount doesn't override it
 
   db:
     image: postgres:16-alpine
