@@ -1,14 +1,22 @@
 """CRUD endpoints for document upload and retrieval."""
-import uuid
+import hashlib
 import re
+import uuid
 
 from fastapi import APIRouter, Depends, File, HTTPException, UploadFile, status
 from pydantic import BaseModel
+from redis.asyncio import Redis
 from sqlalchemy import select, func
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db import get_db
 from app.models import Document, Batch
+from app.redis_client import (
+    get_md5_dedup,
+    get_progress as get_redis_progress,
+    get_redis,
+    set_md5_dedup,
+)
 
 router = APIRouter(prefix="/api", tags=["documents"])
 
@@ -47,6 +55,7 @@ class UploadResponse(BaseModel):
 
     document_id: uuid.UUID
     title: str
+    cached: bool = False
 
 
 class ProgressResponse(BaseModel):
@@ -88,8 +97,14 @@ def _extract_summary(md_content: str) -> str:
 async def upload_document(
     file: UploadFile = File(...),
     db: AsyncSession = Depends(get_db),
+    redis: Redis = Depends(get_redis),
 ) -> UploadResponse:
-    """Upload a Markdown file, parse its title, and create a pending Document."""
+    """Upload a Markdown file, parse its title, and create a pending Document.
+
+    MD5-based deduplication: if the same exact content has been uploaded
+    before (within 7 days), the existing ``document_id`` is returned with
+    ``cached: true`` and no new row is created.
+    """
     if not file.filename:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
@@ -99,6 +114,22 @@ async def upload_document(
     raw_bytes = await file.read()
     md_content = raw_bytes.decode("utf-8")
 
+    # ── MD5 dedup check ──────────────────────────────────────────
+    md5_hash = hashlib.md5(md_content.encode()).hexdigest()
+    existing_doc_id = await get_md5_dedup(redis, md5_hash)
+    if existing_doc_id is not None:
+        # Fetch the existing document to return its title
+        stmt = select(Document).where(Document.id == uuid.UUID(existing_doc_id))
+        result = await db.execute(stmt)
+        existing_doc = result.scalar_one_or_none()
+        title = existing_doc.title if existing_doc else _extract_title(md_content, file.filename)
+        return UploadResponse(
+            document_id=uuid.UUID(existing_doc_id),
+            title=title,
+            cached=True,
+        )
+
+    # ── Create new document ──────────────────────────────────────
     title = _extract_title(md_content, file.filename)
 
     document = Document(
@@ -110,6 +141,10 @@ async def upload_document(
     )
     db.add(document)
     await db.flush()  # ensure ID is populated before commit
+
+    # Record the MD5 mapping so future uploads of the same content
+    # short-circuit via the dedup check above.
+    await set_md5_dedup(redis, md5_hash, str(document.id))
 
     return UploadResponse(document_id=document.id, title=document.title)
 
@@ -170,14 +205,23 @@ async def get_document(
 async def get_document_progress(
     doc_id: uuid.UUID,
     db: AsyncSession = Depends(get_db),
+    redis: Redis = Depends(get_redis),
 ) -> ProgressResponse:
     """Return processing progress for a document.
 
-    For now the pipeline is not implemented, so current_batch and total_batches
-    are inferred from the Batch table when possible, and status comes from
-    the Document itself.
+    Checks Redis first (written by the conversion worker).  Falls back
+    to the Batch table when no Redis entry exists.
     """
-    # Fetch document (also serves as existence check)
+    # Try Redis first — the conversion worker writes progress here.
+    redis_progress = await get_redis_progress(redis, str(doc_id))
+    if redis_progress is not None:
+        return ProgressResponse(
+            current_batch=redis_progress["current"],
+            total_batches=redis_progress["total"],
+            status=redis_progress["status"],
+        )
+
+    # Fall back to database (document + batch tables).
     doc_stmt = select(Document).where(Document.id == doc_id)
     doc_result = await db.execute(doc_stmt)
     document = doc_result.scalar_one_or_none()
