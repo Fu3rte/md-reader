@@ -167,32 +167,7 @@ async def _process_section(
     return {"id": section_id, "title": section_title, "html": fallback_html}
 
 
-# ---------------------------------------------------------------------------
-# Database helper
-# ---------------------------------------------------------------------------
 
-
-async def _update_document_status(doc_id: str, status: str, html: str | None = None) -> None:
-    """Update a Document's status (and optionally ``html_output``) in the database.
-
-    Parameters
-    ----------
-    doc_id : str
-        Document UUID (as a string).
-    status : str
-        New status value (e.g. ``"processing"``, ``"done"``, ``"failed"``).
-    html : str, optional
-        If provided, also set ``html_output`` on the Document row.
-    """
-    from app.db import async_session  # noqa: PLC0415 (late import to avoid circular dep)
-    from app.models import Document  # noqa: PLC0415
-
-    async with async_session() as db:
-        doc = await db.get(Document, doc_id)
-        if doc is not None:
-            doc.status = status
-            if html is not None:
-                doc.html_output = html
             await db.commit()
             _log.debug("Document %s → status=%s", doc_id, status)
         else:

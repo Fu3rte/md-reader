@@ -49,6 +49,7 @@ export function UploadZone() {
       onDrop={onDrop}
       role="button"
       tabIndex={0}
+      aria-label="上传 Markdown 文件"
       onKeyDown={(e) => {
         if (e.key === "Enter") inputRef.current?.click();
       }}

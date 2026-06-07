@@ -49,6 +49,7 @@ class SupervisorState(TypedDict):
     sections: list[dict[str, Any]]
     batches: list[list[dict[str, Any]]]
     error: str | None
+    _api_key: str | None  # Internal: passed via state for LangGraph node access
 
 
 # ---------------------------------------------------------------------------
