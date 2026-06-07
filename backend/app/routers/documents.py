@@ -41,12 +41,19 @@ async def _run_pipeline_background(
     from app.db import async_session  # noqa: PLC0415
     from app.models import Document  # noqa: PLC0415
 
-    # ── Mark as processing ──────────────────────────────────────
+    # ── Mark as processing (with retry for race condition) ──────
     async with async_session() as db:
         try:
             doc = await db.get(Document, document_id)
+            # Retry loop — the upload session may still be committing
+            for _ in range(3):
+                if doc is not None:
+                    break
+                await asyncio.sleep(0.5)
+                await db.rollback()  # close stale tx before retry
+                doc = await db.get(Document, document_id)
             if doc is None:
-                _log.error("Background pipeline: Document %s not found — aborting.", document_id)
+                _log.error("Background pipeline: Document %s not found after retry — aborting.", document_id)
                 return
             doc.status = "processing"
             await db.commit()
@@ -222,6 +229,7 @@ async def upload_document(
     )
     db.add(document)
     await db.flush()  # ensure ID is populated before commit
+    await db.commit()  # commit now so the background task can see the row
 
     # Record the MD5 mapping so future uploads of the same content
     # short-circuit via the dedup check above.
