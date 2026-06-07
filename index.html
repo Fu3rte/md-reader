@@ -1,0 +1,198 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>MD Reader</title>
+<style>
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+  html { font-size: 16px; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+    background: #f5f3f0;
+    color: #2c2c2c;
+    min-height: 100dvh;
+    display: flex;
+    flex-direction: column;
+  }
+
+  /* ── Header ── */
+  .header {
+    background: linear-gradient(135deg, #1a1a2e 0%, #16213e 50%, #0f3460 100%);
+    color: #fff;
+    padding: 32px 20px 40px;
+    text-align: center;
+  }
+  .header h1 {
+    font-size: clamp(1.3rem, 4vw, 1.8rem);
+    font-weight: 700;
+    letter-spacing: -0.02em;
+    margin-bottom: 6px;
+  }
+  .header p {
+    font-size: 0.9rem;
+    opacity: 0.7;
+    font-weight: 400;
+  }
+
+  /* ── Upload Zone ── */
+  .upload-wrap {
+    max-width: 680px;
+    margin: -20px auto 0;
+    padding: 0 16px;
+  }
+  .upload-zone {
+    background: #fff;
+    border: 2px dashed #d0ccc5;
+    border-radius: 14px;
+    padding: 36px 20px;
+    text-align: center;
+    cursor: pointer;
+    transition: border-color 0.25s, box-shadow 0.25s;
+    box-shadow: 0 1px 4px rgba(0,0,0,.04);
+  }
+  .upload-zone:hover, .upload-zone.drag-over {
+    border-color: #0f3460;
+    box-shadow: 0 4px 20px rgba(15,52,96,.12);
+  }
+  .upload-icon { font-size: 2.5rem; margin-bottom: 10px; }
+  .upload-zone h3 { font-size: 0.95rem; font-weight: 600; margin-bottom: 4px; }
+  .upload-zone span { font-size: 0.8rem; color: #999; }
+  #fileInput { display: none; }
+
+  /* ── Cards ── */
+  .cards-wrap {
+    max-width: 680px;
+    margin: 0 auto;
+    padding: 28px 16px 60px;
+  }
+  .section-title {
+    font-size: 0.8rem;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    color: #999;
+    margin-bottom: 14px;
+    padding-left: 4px;
+  }
+  .card {
+    background: #fff;
+    border-radius: 12px;
+    padding: 18px 20px;
+    margin-bottom: 12px;
+    cursor: pointer;
+    transition: transform 0.2s, box-shadow 0.2s;
+    box-shadow: 0 1px 3px rgba(0,0,0,.06);
+    border: 1px solid #eae6e0;
+    text-decoration: none;
+    color: inherit;
+    display: block;
+    opacity: 0;
+    transform: translateY(18px);
+  }
+  .card:hover {
+    transform: translateY(-2px);
+    box-shadow: 0 6px 24px rgba(0,0,0,.10);
+  }
+  .card:active { transform: scale(0.985); }
+  .card-title {
+    font-size: 1.02rem;
+    font-weight: 650;
+    margin-bottom: 6px;
+    color: #1a1a2e;
+    line-height: 1.35;
+  }
+  .card-meta {
+    font-size: 0.78rem;
+    color: #999;
+    display: flex;
+    gap: 12px;
+    flex-wrap: wrap;
+  }
+  .card-meta .tag {
+    background: #eef2ff;
+    color: #4f46e5;
+    padding: 2px 8px;
+    border-radius: 4px;
+    font-size: 0.72rem;
+    font-weight: 500;
+  }
+
+  /* ── Empty State ── */
+  .empty { text-align: center; color: #bbb; padding: 40px 0; font-size: 0.9rem; }
+
+  /* ── Footer ── */
+  .footer {
+    margin-top: auto;
+    text-align: center;
+    padding: 18px;
+    font-size: 0.72rem;
+    color: #bbb;
+  }
+</style>
+</head>
+<body>
+
+<header class="header">
+  <h1>MD Reader</h1>
+  <p>上传 Markdown · 即刻阅读</p>
+</header>
+
+<div class="upload-wrap">
+  <div class="upload-zone" id="uploadZone">
+    <div class="upload-icon">📄</div>
+    <h3>点击或拖拽上传 .md 文件</h3>
+    <span>支持 Markdown · 最大 10MB</span>
+  </div>
+  <input type="file" id="fileInput" accept=".md,.markdown,text/markdown">
+</div>
+
+<div class="cards-wrap">
+  <div class="section-title">已转换文档</div>
+  <div id="cardList">
+    <a href="04-reader.html" class="card" data-card>
+      <div class="card-title">第4章 类图与对象图 · 80/20 考点精讲</div>
+      <div class="card-meta">
+        <span>📅 2026-01-20</span>
+        <span>📝 约 450 行</span>
+        <span class="tag">UML</span>
+      </div>
+    </a>
+  </div>
+  <div class="empty" id="emptyState" style="display:none">暂无已转换文档，上传一份 Markdown 试试</div>
+</div>
+
+<div class="footer">MD Reader · 移动端优先阅读</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/gsap/3.12.5/gsap.min.js"></script>
+<script>
+  /* ── Upload ── */
+  const zone = document.getElementById('uploadZone');
+  const input = document.getElementById('fileInput');
+  zone.addEventListener('click', () => input.click());
+  zone.addEventListener('dragover', e => { e.preventDefault(); zone.classList.add('drag-over'); });
+  zone.addEventListener('dragleave', () => zone.classList.remove('drag-over'));
+  zone.addEventListener('drop', e => {
+    e.preventDefault();
+    zone.classList.remove('drag-over');
+    const file = e.dataTransfer.files[0];
+    if (file && (file.name.endsWith('.md') || file.name.endsWith('.markdown'))) {
+      alert('MVP 阶段：上传功能将在后端接入后启用。\n\n目前仅展示演示文档。');
+    }
+  });
+  input.addEventListener('change', () => {
+    if (input.files[0]) alert('MVP 阶段：上传功能将在后端接入后启用。\n\n目前仅展示演示文档。');
+  });
+
+  /* ── GSAP card entrance ── */
+  gsap.to('[data-card]', {
+    opacity: 1,
+    y: 0,
+    duration: 0.5,
+    stagger: 0.1,
+    ease: 'power2.out',
+    delay: 0.2
+  });
+</script>
+
+</body>
+</html>
