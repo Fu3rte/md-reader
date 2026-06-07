@@ -28,10 +28,39 @@ pgdata/
 .DS_Store
 Thumbs.db
 
-# Env
+# Env — NEVER commit
 .env
 .env.local
+.env.*.local
+*.pem
+*.key
+*.crt
+*.p12
+*.pfx
+secrets/
+credentials/
+config/credentials.*
+**/credentials.*
+service-account*.json
+
+# API Keys — critical
+**/api-keys.env
+**/apikey*
+
+# Database
+*.sqlite
+*.sqlite3
+*.db
+dump.sql
+pgdata/
+
+# Docker secrets
+docker-compose.override.yml
+
+# Sensitive data
+*.pcap
+*.log
+**/debug.log
 
 # Misc
-*.log
 .reasonix/truncated-results/
