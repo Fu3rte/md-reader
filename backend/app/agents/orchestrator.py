@@ -19,7 +19,7 @@ from app.agents.auditor import audit_section
 from app.agents.converter import convert_section
 from app.agents.polisher import polish_html
 from app.agents.supervisor import run_supervisor
-from app.redis_client import REDIS_URL, cache_html
+from app.redis_client import REDIS_URL, cache_html, set_progress
 
 _log = logging.getLogger(__name__)
 
@@ -76,26 +76,39 @@ async def run_pipeline(document_id: str, raw_md: str, api_key: str) -> tuple[str
     if not global_summary.strip():
         global_summary = raw_md[:500]  # fallback: first 500 chars of raw MD
 
-    # ── Step 2: Process each batch sequentially ─────────────────────
-    # Sections *within* a batch are processed concurrently (asyncio.gather).
-    passed_chapters: list[dict[str, Any]] = []
+    total_batches = len(batches)
 
-    for batch_idx, batch in enumerate(batches):
-        _log.info("Processing batch %d/%d (%d sections)", batch_idx + 1, len(batches), len(batch))
-
-        batch_results = await asyncio.gather(
-            *[_process_section(sec, global_summary, api_key) for sec in batch],
-        )
-        passed_chapters.extend(batch_results)
-
-    # ── Step 3: Polisher — wrap everything into a styled HTML page ──
-    _log.info("Polishing %d chapter(s) into final HTML", len(passed_chapters))
-    final_html = await polish_html(passed_chapters, api_key)
-
-    # ── Step 4: Redis cache (24-hour TTL) ──────────────────────────
+    # ── Open Redis for progress + caching ──────────────────────────
     redis = Redis.from_url(REDIS_URL, decode_responses=True)
     try:
+        await set_progress(redis, document_id, 0, total_batches, "processing")
+        _log.info("Progress: 0/%d — started", total_batches)
+
+        # ── Step 2: Process each batch sequentially ────────────────
+        # Sections *within* a batch are processed concurrently (asyncio.gather).
+        passed_chapters: list[dict[str, Any]] = []
+
+        for batch_idx, batch in enumerate(batches):
+            _log.info(
+                "Processing batch %d/%d (%d sections)",
+                batch_idx + 1, total_batches, len(batch),
+            )
+
+            batch_results = await asyncio.gather(
+                *[_process_section(sec, global_summary, api_key) for sec in batch],
+            )
+            passed_chapters.extend(batch_results)
+
+            await set_progress(redis, document_id, batch_idx + 1, total_batches, "processing")
+            _log.info("Progress: %d/%d — batch done", batch_idx + 1, total_batches)
+
+        # ── Step 3: Polisher — wrap everything into a styled HTML page ──
+        _log.info("Polishing %d chapter(s) into final HTML", len(passed_chapters))
+        final_html = await polish_html(passed_chapters, api_key)
+
+        # ── Step 4: Redis cache (24-hour TTL) ──────────────────────
         await cache_html(redis, document_id, final_html)
+        await set_progress(redis, document_id, total_batches, total_batches, "done")
         _log.info("Cached HTML for document_id=%s (24h TTL)", document_id)
     finally:
         await redis.aclose()
