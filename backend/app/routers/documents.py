@@ -1,9 +1,11 @@
 """CRUD endpoints for document upload and retrieval."""
+import asyncio
 import hashlib
+import logging
 import re
 import uuid
 
-from fastapi import APIRouter, Depends, File, HTTPException, UploadFile, status
+from fastapi import APIRouter, Depends, File, Header, HTTPException, UploadFile, status
 from pydantic import BaseModel
 from redis.asyncio import Redis
 from sqlalchemy import select, func
@@ -17,6 +19,59 @@ from app.redis_client import (
     get_redis,
     set_md5_dedup,
 )
+
+_log = logging.getLogger(__name__)
+
+
+# ── Background pipeline runner ──────────────────────────────────────
+
+
+async def _run_pipeline_background(
+    document_id: uuid.UUID,
+    raw_md: str,
+    api_key: str,
+) -> None:
+    """Execute the full document pipeline as a background task.
+
+    Updates the Document status throughout: ``processing`` → ``done``
+    on success, or ``processing`` → ``failed`` on any unhandled error.
+    Stores the resulting HTML in ``Document.html_output`` on success.
+    """
+    from app.agents.orchestrator import run_pipeline  # noqa: PLC0415
+    from app.db import async_session  # noqa: PLC0415
+    from app.models import Document  # noqa: PLC0415
+
+    # ── Mark as processing ──────────────────────────────────────
+    async with async_session() as db:
+        doc = await db.get(Document, document_id)
+        if doc is None:
+            _log.error("Background pipeline: Document %s not found — aborting.", document_id)
+            return
+        doc.status = "processing"
+        await db.commit()
+        _log.info("Background pipeline: Document %s → processing", document_id)
+
+    # ── Run the pipeline ────────────────────────────────────────
+    try:
+        final_html = await run_pipeline(str(document_id), raw_md, api_key)
+    except Exception:
+        _log.exception("Background pipeline: Document %s failed.", document_id)
+        async with async_session() as db:
+            doc = await db.get(Document, document_id)
+            if doc:
+                doc.status = "failed"
+                await db.commit()
+        return
+
+    # ── Mark as done with the result HTML ───────────────────────
+    async with async_session() as db:
+        doc = await db.get(Document, document_id)
+        if doc:
+            doc.status = "done"
+            doc.html_output = final_html
+            await db.commit()
+            _log.info("Background pipeline: Document %s → done", document_id)
+
 
 router = APIRouter(prefix="/api", tags=["documents"])
 
@@ -96,6 +151,7 @@ def _extract_summary(md_content: str) -> str:
 @router.post("/upload", response_model=UploadResponse, status_code=status.HTTP_201_CREATED)
 async def upload_document(
     file: UploadFile = File(...),
+    x_api_key: str = Header(..., alias="X-API-Key", description="DeepSeek API key"),
     db: AsyncSession = Depends(get_db),
     redis: Redis = Depends(get_redis),
 ) -> UploadResponse:
@@ -145,6 +201,11 @@ async def upload_document(
     # Record the MD5 mapping so future uploads of the same content
     # short-circuit via the dedup check above.
     await set_md5_dedup(redis, md5_hash, str(document.id))
+
+    # ── Kick off the conversion pipeline in the background ────────
+    asyncio.create_task(
+        _run_pipeline_background(document.id, md_content, x_api_key)
+    )
 
     return UploadResponse(document_id=document.id, title=document.title)
 
