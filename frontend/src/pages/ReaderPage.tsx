@@ -3,6 +3,7 @@ import { useDocument, useProgress } from "@/api/documents";
 import { useEffect, useRef, useMemo } from "react";
 import gsap from "gsap";
 import { ScrollTrigger } from "gsap/ScrollTrigger";
+import DOMPurify from "dompurify";
 
 gsap.registerPlugin(ScrollTrigger);
 
@@ -154,7 +155,7 @@ export function ReaderPage() {
       <main
         ref={contentRef}
         className="mx-auto max-w-[720px] px-6 py-10 reading-content"
-        dangerouslySetInnerHTML={{ __html: doc.html ?? "" }}
+        dangerouslySetInnerHTML={{ __html: DOMPurify.sanitize(doc.html ?? "") }}
       />
 
       <style>{readingContentStyles}</style>

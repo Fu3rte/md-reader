@@ -17,8 +17,12 @@ export function UploadZone() {
       try {
         const result = await upload.mutateAsync(file);
         navigate(`/reader/${result.document_id}`);
-      } catch {
-        alert("上传失败，请检查 API Key 和后端服务");
+      } catch (err: any) {
+        const detail = err?.response?.data?.detail;
+        const msg = detail
+          ? `上传失败: ${detail}`
+          : "上传失败，请检查 API Key 和后端服务是否正常";
+        alert(msg);
       }
     },
     [upload, navigate],

@@ -14,6 +14,7 @@ export interface DocumentDetail {
   title: string;
   html: string | null;
   status: "pending" | "processing" | "done" | "failed";
+  section_count: number;
   created_at: string;
 }
 

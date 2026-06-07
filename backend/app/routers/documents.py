@@ -167,7 +167,14 @@ async def upload_document(
             detail="Filename is required.",
         )
 
+    # ── Size limit: 10 MB ─────────────────────────────────────────
+    MAX_SIZE = 10 * 1024 * 1024  # 10 MiB
     raw_bytes = await file.read()
+    if len(raw_bytes) > MAX_SIZE:
+        raise HTTPException(
+            status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+            detail=f"File too large ({len(raw_bytes)} bytes). Maximum is {MAX_SIZE} bytes.",
+        )
     md_content = raw_bytes.decode("utf-8")
 
     # ── MD5 dedup check ──────────────────────────────────────────
