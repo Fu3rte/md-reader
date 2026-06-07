@@ -1,221 +1,211 @@
-import { useParams } from "react-router-dom";
-import { useDocument, useProgress } from "@/api/documents";
-import { useEffect, useRef, useMemo } from "react";
-import gsap from "gsap";
-import { ScrollTrigger } from "gsap/ScrollTrigger";
-import DOMPurify from "dompurify";
+import { useParams } from 'react-router-dom';
+import { useDocument, useProgress } from '@/api/documents';
+import { useEffect, useRef, useMemo } from 'react';
+import gsap from 'gsap';
+import { ScrollTrigger } from 'gsap/ScrollTrigger';
+import DOMPurify from 'dompurify';
 
 gsap.registerPlugin(ScrollTrigger);
 
 /* ── Component ── */
 
 export function ReaderPage() {
-  const { id } = useParams<{ id: string }>();
-  const contentRef = useRef<HTMLDivElement>(null);
+   const { id } = useParams<{ id: string }>();
+   const contentRef = useRef<HTMLDivElement>(null);
 
-  const {
-    data: doc,
-    isLoading,
-    isError,
-    error,
-  } = useDocument(id);
+   const { data: doc, isLoading, isError, error } = useDocument(id);
 
-  const isProcessing = doc?.status === "processing";
-  const { data: progress } = useProgress(id, isProcessing);
+   const isProcessing = doc?.status === 'processing';
+   const { data: progress } = useProgress(id, isProcessing);
 
-  // Word count from rendered HTML
-  const wordCount = useMemo(() => {
-    if (!doc?.html) return 0;
-    const text = doc.html.replace(/<[^>]+>/g, "");
-    const words = text.trim().split(/\s+/);
-    return words.filter(Boolean).length;
-  }, [doc?.html]);
+   // Word count from rendered HTML
+   const wordCount = useMemo(() => {
+      if (!doc?.html) return 0;
+      const text = doc.html.replace(/<[^>]+>/g, '');
+      const words = text.trim().split(/\s+/);
+      return words.filter(Boolean).length;
+   }, [doc?.html]);
 
-  // GSAP scroll-triggered fade-in animations on content sections
-  useEffect(() => {
-    if (doc?.status !== "done" || !contentRef.current) return;
+   // GSAP scroll-triggered fade-in animations on content sections
+   useEffect(() => {
+      if (doc?.status !== 'done' || !contentRef.current) return;
 
-    const targets = contentRef.current.querySelectorAll(
-      "h1, h2, h3, h4, h5, h6, p, blockquote, pre, img, ul, ol, table, figure, hr",
-    );
+      const targets = contentRef.current.querySelectorAll(
+         'h1, h2, h3, h4, h5, h6, p, blockquote, pre, img, ul, ol, table, figure, hr'
+      );
 
-    targets.forEach((el) => {
-      gsap.from(el, {
-        opacity: 0,
-        y: 24,
-        duration: 0.7,
-        ease: "power2.out",
-        scrollTrigger: {
-          trigger: el,
-          start: "top 88%",
-          toggleActions: "play none none none",
-        },
+      targets.forEach((el) => {
+         gsap.from(el, {
+            opacity: 0,
+            y: 24,
+            duration: 0.7,
+            ease: 'power2.out',
+            scrollTrigger: {
+               trigger: el,
+               start: 'top 88%',
+               toggleActions: 'play none none none',
+            },
+         });
       });
-    });
 
-    ScrollTrigger.refresh();
+      ScrollTrigger.refresh();
 
-    return () => {
-      ScrollTrigger.getAll().forEach((st) => st.kill());
-    };
-  }, [doc?.status, doc?.html]);
+      return () => {
+         ScrollTrigger.getAll().forEach((st) => st.kill());
+      };
+   }, [doc?.status, doc?.html]);
 
-  /* ── Loading ── */
-  if (isLoading) {
-    return (
-      <div className="min-h-screen bg-canvas">
-        <HeaderNav title="" wordCount={0} />
-        <main className="mx-auto max-w-[720px] px-4 py-24 text-center">
-          <StateMessage icon={<Spinner />} text="加载中..." />
-        </main>
+   /* ── Loading ── */
+   if (isLoading) {
+      return (
+         <div className='min-h-screen bg-canvas'>
+            <HeaderNav title='' wordCount={0} />
+            <main className='mx-auto max-w-[720px] px-4 py-24 text-center'>
+               <StateMessage icon={<Spinner />} text='加载中...' />
+            </main>
+         </div>
+      );
+   }
+
+   /* ── Error / Not Found ── */
+   if (isError || !doc) {
+      return (
+         <div className='min-h-screen bg-canvas'>
+            <HeaderNav title='' wordCount={0} />
+            <main className='mx-auto max-w-[720px] px-4 py-24 text-center'>
+               <div className='mx-auto max-w-sm rounded-lg border border-red-200 bg-red-50 px-6 py-8'>
+                  <p className='text-lg font-medium text-red-700'>加载失败</p>
+                  <p className='mt-2 text-sm text-red-500'>
+                     {error instanceof Error
+                        ? error.message
+                        : '无法获取文档内容，请确认链接是否正确。'}
+                  </p>
+               </div>
+            </main>
+         </div>
+      );
+   }
+
+   /* ── Pending ── */
+   if (doc.status === 'pending') {
+      return (
+         <div className='min-h-screen bg-canvas'>
+            <HeaderNav title={doc.title} wordCount={0} />
+            <main className='mx-auto max-w-[720px] px-4 py-24 text-center'>
+               <StateMessage icon={<Spinner />} text='等待转换...' />
+            </main>
+         </div>
+      );
+   }
+
+   /* ── Processing ── */
+   if (doc.status === 'processing') {
+      const current = progress?.current_batch ?? 0;
+      const total = progress?.total_batches ?? 1;
+      const pct =
+         total > 0 ? Math.min(Math.round((current / total) * 100), 100) : 0;
+
+      return (
+         <div className='min-h-screen bg-canvas'>
+            <HeaderNav title={doc.title} wordCount={0} />
+            <main className='mx-auto max-w-[720px] px-4 py-24 text-center'>
+               <Spinner />
+               <p className='mt-4 text-base text-body'>正在转换...</p>
+               <p className='mt-1 text-sm text-mute'>
+                  第 {current}/{total} 批
+               </p>
+
+               {/* Progress bar */}
+               <div className='mx-auto mt-6 h-2 w-64 rounded-full bg-hairline overflow-hidden'>
+                  <div
+                     className='h-full rounded-full bg-accent-dusk transition-all duration-500 ease-out'
+                     style={{ width: `${pct}%` }}
+                  />
+               </div>
+            </main>
+         </div>
+      );
+   }
+
+   /* ── Failed ── */
+   if (doc.status === 'failed') {
+      return (
+         <div className='min-h-screen bg-canvas'>
+            <HeaderNav title={doc.title} wordCount={0} />
+            <main className='mx-auto max-w-[720px] px-4 py-24 text-center'>
+               <div className='mx-auto max-w-sm rounded-lg border border-orange-200 bg-orange-50 px-6 py-8'>
+                  <p className='text-lg font-medium text-orange-700'>
+                     转换失败
+                  </p>
+                  <p className='mt-2 text-sm text-orange-500'>
+                     文档未能成功转换，请重新上传重试。
+                  </p>
+               </div>
+            </main>
+         </div>
+      );
+   }
+
+   /* ── Done ── */
+   return (
+      <div className='min-h-screen bg-canvas'>
+         <HeaderNav title={doc.title} wordCount={wordCount} />
+         <main
+            ref={contentRef}
+            className='mx-auto max-w-[720px] px-6 py-10 reading-content'
+            dangerouslySetInnerHTML={{
+               __html: DOMPurify.sanitize(doc.html ?? ''),
+            }}
+         />
+
+         <style>{readingContentStyles}</style>
       </div>
-    );
-  }
-
-  /* ── Error / Not Found ── */
-  if (isError || !doc) {
-    return (
-      <div className="min-h-screen bg-canvas">
-        <HeaderNav title="" wordCount={0} />
-        <main className="mx-auto max-w-[720px] px-4 py-24 text-center">
-          <div className="mx-auto max-w-sm rounded-lg border border-red-200 bg-red-50 px-6 py-8">
-            <p className="text-lg font-medium text-red-700">加载失败</p>
-            <p className="mt-2 text-sm text-red-500">
-              {error instanceof Error
-                ? error.message
-                : "无法获取文档内容，请确认链接是否正确。"}
-            </p>
-          </div>
-        </main>
-      </div>
-    );
-  }
-
-  /* ── Pending ── */
-  if (doc.status === "pending") {
-    return (
-      <div className="min-h-screen bg-canvas">
-        <HeaderNav title={doc.title} wordCount={0} />
-        <main className="mx-auto max-w-[720px] px-4 py-24 text-center">
-          <StateMessage icon={<Spinner />} text="等待转换..." />
-        </main>
-      </div>
-    );
-  }
-
-  /* ── Processing ── */
-  if (doc.status === "processing") {
-    const current = progress?.current_batch ?? 0;
-    const total = progress?.total_batches ?? 1;
-    const pct = total > 0 ? Math.min(Math.round((current / total) * 100), 100) : 0;
-
-    return (
-      <div className="min-h-screen bg-canvas">
-        <HeaderNav title={doc.title} wordCount={0} />
-        <main className="mx-auto max-w-[720px] px-4 py-24 text-center">
-          <Spinner />
-          <p className="mt-4 text-base text-body">正在转换...</p>
-          <p className="mt-1 text-sm text-mute">
-            第 {current}/{total} 批
-          </p>
-
-          {/* Progress bar */}
-          <div className="mx-auto mt-6 h-2 w-64 rounded-full bg-hairline overflow-hidden">
-            <div
-              className="h-full rounded-full bg-accent-dusk transition-all duration-500 ease-out"
-              style={{ width: `${pct}%` }}
-            />
-          </div>
-        </main>
-      </div>
-    );
-  }
-
-  /* ── Failed ── */
-  if (doc.status === "failed") {
-    return (
-      <div className="min-h-screen bg-canvas">
-        <HeaderNav title={doc.title} wordCount={0} />
-        <main className="mx-auto max-w-[720px] px-4 py-24 text-center">
-          <div className="mx-auto max-w-sm rounded-lg border border-orange-200 bg-orange-50 px-6 py-8">
-            <p className="text-lg font-medium text-orange-700">转换失败</p>
-            <p className="mt-2 text-sm text-orange-500">
-              文档未能成功转换，请重新上传重试。
-            </p>
-          </div>
-        </main>
-      </div>
-    );
-  }
-
-  /* ── Done ── */
-  return (
-    <div className="min-h-screen bg-canvas">
-      <HeaderNav title={doc.title} wordCount={wordCount} />
-      <main
-        ref={contentRef}
-        className="mx-auto max-w-[720px] px-6 py-10 reading-content"
-        dangerouslySetInnerHTML={{ __html: DOMPurify.sanitize(doc.html ?? "") }}
-      />
-
-      <style>{readingContentStyles}</style>
-    </div>
-  );
+   );
 }
 
 /* ── Sub-components ── */
 
-function HeaderNav({
-  title,
-  wordCount,
-}: {
-  title: string;
-  wordCount: number;
-}) {
-  return (
-    <nav className="sticky top-0 z-50 border-b border-hairline bg-canvas/90 px-4 py-3 backdrop-blur supports-[backdrop-filter]:bg-canvas/80">
-      <div className="mx-auto flex max-w-[720px] items-center gap-3">
-        <a
-          href="/"
-          className="shrink-0 text-sm text-mute hover:text-ink transition-colors"
-        >
-          ← 返回
-        </a>
+function HeaderNav({ title, wordCount }: { title: string; wordCount: number }) {
+   return (
+      <nav className='sticky top-0 z-50 border-b border-hairline bg-canvas/90 px-4 py-3 backdrop-blur supports-backdrop-filter:bg-canvas/80'>
+         <div className='mx-auto flex max-w-[720px] items-center gap-3'>
+            <a
+               href='/'
+               className='shrink-0 text-sm text-mute hover:text-ink transition-colors'
+            >
+               ← 返回
+            </a>
 
-        {title && (
-          <>
-            <span className="text-sm font-medium text-ink truncate">
-              {title}
-            </span>
-            <span className="ml-auto shrink-0 text-xs text-mute whitespace-nowrap">
-              {wordCount > 0 ? `${wordCount.toLocaleString("zh-CN")} 字` : ""}
-            </span>
-          </>
-        )}
-      </div>
-    </nav>
-  );
+            {title && (
+               <>
+                  <span className='text-sm font-medium text-ink truncate'>
+                     {title}
+                  </span>
+                  <span className='ml-auto shrink-0 text-xs text-mute whitespace-nowrap'>
+                     {wordCount > 0
+                        ? `${wordCount.toLocaleString('zh-CN')} 字`
+                        : ''}
+                  </span>
+               </>
+            )}
+         </div>
+      </nav>
+   );
 }
 
 function Spinner() {
-  return (
-    <span className="inline-block h-5 w-5 animate-spin rounded-full border-2 border-hairline border-t-accent-dusk" />
-  );
+   return (
+      <span className='inline-block h-5 w-5 animate-spin rounded-full border-2 border-hairline border-t-accent-dusk' />
+   );
 }
 
-function StateMessage({
-  icon,
-  text,
-}: {
-  icon: React.ReactNode;
-  text: string;
-}) {
-  return (
-    <div className="flex items-center justify-center gap-3 text-mute">
-      {icon}
-      <span>{text}</span>
-    </div>
-  );
+function StateMessage({ icon, text }: { icon: React.ReactNode; text: string }) {
+   return (
+      <div className='flex items-center justify-center gap-3 text-mute'>
+         {icon}
+         <span>{text}</span>
+      </div>
+   );
 }
 
 /* ── Reading-content typography (embedded <style>) ── */

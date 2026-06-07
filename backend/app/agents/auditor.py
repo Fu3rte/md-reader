@@ -31,32 +31,31 @@ AUDITOR_SYSTEM_PROMPT = """你是一个 HTML 质量审计员。对比原始 Mark
 def _build_user_prompt(source_md: str, generated_html: str) -> str:
     """Build the user-turn prompt embedding both source and generated content."""
     return f"""请审计以下内容。
+            ## 原始 Markdown
 
-## 原始 Markdown
+            ```markdown
+            {source_md}
+            ```
 
-```markdown
-{source_md}
-```
+            ## 生成的 HTML
 
-## 生成的 HTML
+            ```html
+            {generated_html}
+            ```
 
-```html
-{generated_html}
-```
+            请严格遵循上述检查清单，逐项审计。首先输出 PASS 或 FAIL，
+            然后按每行一个问题的格式列出所有问题（如有）。
 
-请严格遵循上述检查清单，逐项审计。首先输出 PASS 或 FAIL，
-然后按每行一个问题的格式列出所有问题（如有）。
+            输出格式示例（PASS）：
+            PASS
+            所有检查通过。
 
-输出格式示例（PASS）：
-PASS
-所有检查通过。
-
-输出格式示例（FAIL）：
-FAIL
-缺失：Markdown 中的 "## 三、关系类型" 章节在 HTML 中未找到
-幻觉：HTML 中出现了 "聚合关系" 的额外表格，原始 MD 不存在此表
-长度比异常：HTML文本长度/MD文本长度 = 1.8，超出 0.8~1.5 范围
-代码块数量不匹配：MD 有 3 个代码块，HTML 只有 2 个"""
+            输出格式示例（FAIL）：
+            FAIL
+            缺失：Markdown 中的 "## 三、关系类型" 章节在 HTML 中未找到
+            幻觉：HTML 中出现了 "聚合关系" 的额外表格，原始 MD 不存在此表
+            长度比异常：HTML文本长度/MD文本长度 = 1.8，超出 0.8~1.5 范围
+            代码块数量不匹配：MD 有 3 个代码块，HTML 只有 2 个"""
 
 
 def _parse_llm_response(response: str) -> dict:
